@@ -13,3 +13,5 @@
 ## 维护接线口
 
 `sh bench/run-connector.sh 1` 重放带完整命令结束标志的关报和旧片确认。`sh bench/run-connector.sh 2` 增加上游报文回放压住一个字节的条件。`sh bench/run-connector.sh 3` 在前半条开报命令之后送终止字，再发独立的旧片确认。波形在 `build/connector.vcd`。外部钳住回读的数据为来自前一个报文的合成字节。
+
+`sh bench/run-connector.sh 4` 从观察口重放三个报文身份的开放窗口，再在上一份数据字被压住期间送旧完成票和停钟信号。这里的三个窗口和旧数据由外部台架给出，用来检查组合输入顺序。
