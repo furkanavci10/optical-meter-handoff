@@ -20,6 +20,8 @@ module optical_probe;
     reg [11:0] nonce = 12'h472;
     reg [7:0] old_epoch = 3;
     reg [7:0] new_epoch = 4;
+    reg [7:0] epoch0 = 3, epoch1 = 3;
+    integer monitor_was_complete = 0;
     reg [7:0] frame0 [0:443];
     reg [7:0] frame1 [0:443];
     integer mode;
@@ -39,6 +41,11 @@ module optical_probe;
     always @(posedge sys_clk) board_tick = board_tick + 1;
     always @(posedge lane_clk)
         if (lane1_valid && b==110) observed_end=1;
+
+    initial begin
+        #250000;
+        $finish_and_return(7);
+    end
 
     initial begin
         if (!$value$plusargs("case=%d", mode)) $finish_and_return(1);
@@ -79,14 +86,23 @@ module optical_probe;
                     repeat (5) @(negedge lane_clk);
                     wire1=frame1[b];
                     lane1_sop=b%111==0;
-                    if (mode==3 && b==110) begin
+                    if ((mode==3 && b==110) || (mode==4 && b==111)) begin
                         lane_clock_enable=0;
                         @(negedge sys_clk);
                         lane_lost=1;
-                        old_complete=0;
+                        old_complete=mode==4;
+                        monitor_was_complete=old_complete;
                         repeat (40) @(negedge sys_clk);
                         lane_lost=0;
                         lane_clock_enable=1;
+                        epoch1=4;
+                        if (mode==4) begin
+                            // 该场景从暂停前已经采样的末字续到下一片。
+                            lane1_valid=1;
+                            @(negedge lane_clk);
+                            sent1=sent1+1;
+                            lane1_valid=0;
+                        end
                     end else begin
                         lane1_valid=1;
                         @(negedge lane_clk);
@@ -98,11 +114,11 @@ module optical_probe;
         join
         repeat (8) @(negedge sys_clk);
         report_close=1;
-        if (mode==3) begin
+        if (mode==3 || mode==4) begin
             @(negedge sys_clk);
             report_close=0;
             old_replay_valid=1;
-            if (nonce!=12'h472 || observed_end!=0 || old_epoch==new_epoch) $finish_and_return(8);
+            if (nonce!=12'h472 || observed_end!=(mode==4) || old_epoch==new_epoch) $finish_and_return(8);
             repeat (3) @(negedge sys_clk);
             old_ack_seen=0;
             old_replay_valid=0;
@@ -113,8 +129,8 @@ module optical_probe;
         if (mode!=1 && delta==0) $finish_and_return(4);
         if (mode==3 && (sent1!=443 || observed_end!=0)) $finish_and_return(5);
         if (mode!=3 && (sent1!=444 || observed_end!=1)) $finish_and_return(6);
-        $display("case=%0d a=%0d b=%0d digest=%08x differing_bytes=%0d final_old_octet=%0d clock_tick=%0d replay_old_nonce=%0d",
-                 mode,sent0,sent1,digest0,delta,observed_end,board_tick,replay_after_close);
+        $display("case=%0d a=%0d b=%0d digest=%08x differing_bytes=%0d final_old_octet=%0d clock_tick=%0d replay_old_nonce=%0d monitor_old_complete=%0d",
+                 mode,sent0,sent1,digest0,delta,observed_end,board_tick,replay_after_close,monitor_was_complete);
         $finish;
     end
     initial begin
