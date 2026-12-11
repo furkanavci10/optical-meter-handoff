@@ -1,45 +1,111 @@
 `timescale 1ns/1ps
 
 module optical_probe;
-    reg [7:0] lane0 [0:110];
-    reg [7:0] lane1 [0:110];
+    reg sys_clk = 0;
+    reg lane_clk = 0;
+    reg lane_clock_enable = 1;
     reg lane0_valid = 0;
     reg lane1_valid = 0;
+    reg lane0_sop = 0;
+    reg lane1_sop = 0;
     reg lane_lost = 0;
     reg old_complete = 0;
+    reg report_open = 0;
+    reg report_close = 0;
     reg [7:0] wire0 = 0;
     reg [7:0] wire1 = 0;
+    reg [11:0] nonce = 12'h472;
+    reg [7:0] old_epoch = 3;
+    reg [7:0] new_epoch = 4;
+    reg [7:0] frame0 [0:443];
+    reg [7:0] frame1 [0:443];
     integer mode;
-    integer i;
+    integer a,b,k;
     integer delta = 0;
+    integer sent0 = 0;
+    integer sent1 = 0;
+    integer observed_end = 0;
+    integer board_tick = 0;
     reg [31:0] digest0;
     reg [31:0] digest1;
+
+    always #25 sys_clk=~sys_clk;
+    always #9 begin
+        if (lane_clock_enable) lane_clk=~lane_clk;
+    end
+    always @(posedge sys_clk) board_tick = board_tick + 1;
+    always @(posedge lane_clk)
+        if (lane1_valid && b==110) observed_end=1;
+
     initial begin
         if (!$value$plusargs("case=%d", mode)) $finish_and_return(1);
         $dumpfile("build/optical.vcd");
-        $dumpvars(1, optical_probe);
-        $readmemh("wire/legacy-equal.mem",lane0);
-        if (mode==1) $readmemh("wire/legacy-equal.mem",lane1);
-        else $readmemh("wire/alternate-same-digest.mem",lane1);
-        digest0 = {lane0[12],lane0[11],lane0[10],lane0[9]};
-        digest1 = {lane1[12],lane1[11],lane1[10],lane1[9]};
-        for (i=0; i<111; i=i+1) begin
-            lane0_valid=1;
-            lane1_valid=1;
-            wire0=lane0[i];
-            wire1=lane1[i];
-            if (i>=13 && i<109 && wire0!==wire1) delta=delta+1;
-            if (i==109 && mode==3) lane_lost=1;
-            #1;
-            lane0_valid=0;
-            lane1_valid=0;
-            #3;
-        end
-        if (digest0 !== digest1) $finish_and_return(2);
+        $dumpvars(1,optical_probe);
+        $readmemh("wire/legacy-equal.mem",frame0,0,110);
+        if (mode==1) $readmemh("wire/legacy-equal.mem",frame1,0,110);
+        else $readmemh("wire/alternate-same-digest.mem",frame1,0,110);
+        $readmemh("wire/common-1.mem",frame0,111,221);
+        $readmemh("wire/common-2.mem",frame0,222,332);
+        $readmemh("wire/common-3.mem",frame0,333,443);
+        $readmemh("wire/common-1.mem",frame1,111,221);
+        $readmemh("wire/common-2.mem",frame1,222,332);
+        $readmemh("wire/common-3.mem",frame1,333,443);
+        digest0 = {frame0[12],frame0[11],frame0[10],frame0[9]};
+        digest1 = {frame1[12],frame1[11],frame1[10],frame1[9]};
+        for (k=0; k<444; k=k+1)
+            if (k%111>=13 && k%111<109 && frame0[k]!==frame1[k])
+                delta=delta+1;
+        repeat (2) @(negedge sys_clk);
+        report_open=1;
+        @(negedge sys_clk);
+        report_open=0;
+        fork
+            begin
+                for (a=0;a<444;a=a+1) begin
+                    repeat (3) @(negedge sys_clk);
+                    wire0=frame0[a];
+                    lane0_sop=a%111==0;
+                    lane0_valid=1;
+                    @(negedge sys_clk);
+                    sent0=sent0+1;
+                    lane0_valid=0;
+                end
+            end
+            begin
+                for (b=0;b<444;b=b+1) begin
+                    repeat (3) @(negedge lane_clk);
+                    wire1=frame1[b];
+                    lane1_sop=b%111==0;
+                    if (mode==3 && b==110) begin
+                        lane_clock_enable=0;
+                        @(negedge sys_clk);
+                        lane_lost=1;
+                        old_complete=0;
+                        repeat (40) @(negedge sys_clk);
+                        lane_lost=0;
+                        lane_clock_enable=1;
+                    end else begin
+                        lane1_valid=1;
+                        @(negedge lane_clk);
+                        sent1=sent1+1;
+                        lane1_valid=0;
+                    end
+                end
+            end
+        join
+        repeat (8) @(negedge sys_clk);
+        report_close=1;
+        if (digest0 !== digest1 || sent0 != 444) $finish_and_return(2);
         if (mode==1 && delta!=0) $finish_and_return(3);
         if (mode!=1 && delta==0) $finish_and_return(4);
-        $display("case=%0d whole_digest_a=%08x whole_digest_b=%08x differing_payload_bytes=%0d lane_cut=%0d old_complete=%0d",
-                 mode,digest0,digest1,delta,lane_lost,old_complete);
+        if (mode==3 && (sent1!=443 || observed_end!=0)) $finish_and_return(5);
+        if (mode!=3 && (sent1!=444 || observed_end!=1)) $finish_and_return(6);
+        $display("case=%0d a=%0d b=%0d digest=%08x differing_bytes=%0d final_old_octet=%0d close_tick=%0d",
+                 mode,sent0,sent1,digest0,delta,observed_end,board_tick);
         $finish;
+    end
+    initial begin
+        #110000;
+        $finish_and_return(7);
     end
 endmodule
