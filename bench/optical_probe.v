@@ -69,11 +69,12 @@ module optical_probe;
         report_open=1;
         @(negedge sys_clk);
         report_open=0;
+        if (mode==5) lane_clock_enable=0;
         fork
             begin
                 for (a=0;a<444;a=a+1) begin
                     repeat (3) @(negedge sys_clk);
-                    wire0=frame0[a];
+                    wire0 = a%111==1 ? epoch0 : frame0[a];
                     lane0_sop=a%111==0;
                     lane0_valid=1;
                     @(negedge sys_clk);
@@ -82,9 +83,13 @@ module optical_probe;
                 end
             end
             begin
-                for (b=0;b<444;b=b+1) begin
+                for (b=0;b<(mode==5 ? 0 : 444);b=b+1) begin
+                    if (mode==5) begin
+                        lane_clock_enable=0;
+                        wait(lane_clock_enable);
+                    end
                     repeat (5) @(negedge lane_clk);
-                    wire1=frame1[b];
+                    wire1 = b%111==1 ? epoch1 : frame1[b];
                     lane1_sop=b%111==0;
                     if ((mode==3 && b==110) || (mode==4 && b==111)) begin
                         lane_clock_enable=0;
@@ -124,11 +129,11 @@ module optical_probe;
             old_replay_valid=0;
             replay_after_close=1;
         end
-        if (digest0 !== digest1 || sent0 != 444) $finish_and_return(2);
+        if (digest0 !== digest1 || sent0 != 444 || (mode==5 && sent1!=0)) $finish_and_return(2);
         if (mode==1 && delta!=0) $finish_and_return(3);
-        if (mode!=1 && delta==0) $finish_and_return(4);
+        if (mode!=1 && mode!=5 && delta==0) $finish_and_return(4);
         if (mode==3 && (sent1!=443 || observed_end!=0)) $finish_and_return(5);
-        if (mode!=3 && (sent1!=444 || observed_end!=1)) $finish_and_return(6);
+        if (mode!=3 && mode!=5 && (sent1!=444 || observed_end!=1)) $finish_and_return(6);
         $display("case=%0d a=%0d b=%0d digest=%08x differing_bytes=%0d final_old_octet=%0d clock_tick=%0d replay_old_nonce=%0d monitor_old_complete=%0d",
                  mode,sent0,sent1,digest0,delta,observed_end,board_tick,replay_after_close,monitor_was_complete);
         $finish;

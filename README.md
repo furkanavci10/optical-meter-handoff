@@ -7,3 +7,5 @@
 ## 时钟与板级构建
 
 本板原型为 iCE40HX8K-CT256。两条时钟走独立引脚，见 `bench/clock-pins.pcf`。需要 Yosys 0.23 与 nextpnr-ice40 0.4。执行 `sh bench/route-board.sh` 可从现有时钟引脚走线样本生成设备布局和每路频率报告，文件在 `build/`。该样本只驱动两条独立时钟与测试寄存器。脚本也接受顶层名及其 Verilog 源文件路径，使用相同器件和固定时钟位置构建。
+
+`sh bench/run.sh 5` 仅驱动同步口，恢复时钟停低。`sh bench/replay-synthesized.sh` 使用参考构建实际送入布局布线的 iCE40 单元网表，复查停钟期间系统输入是否仍可通过、恢复时钟重新出现后其测试数据是否可更新。该命令复查板架时钟通路。
