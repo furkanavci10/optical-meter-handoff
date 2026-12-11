@@ -103,7 +103,7 @@ module compound_link_probe;
         out_valid=1;
         command(8'h31,8,0,16'hfff1);
         next_open=t;
-        command(8'h31,8,1,16'hfff2);
+        command(8'h31,8,16'hffff,16'hfff2);
         new_open=t;
         @(negedge sys_clk);
         out_ready=0;
@@ -125,7 +125,13 @@ module compound_link_probe;
                     repeat(3) @(negedge sys_clk);
                     a_valid=1;
                     a_sop=(p==0);
-                    a_data=8'h7e;
+                    case(p)
+                        0: a_data=8'h7e;
+                        1: a_data=8'h03;
+                        2: a_data=8'h08;
+                        3,4: a_data=8'hff;
+                        default: a_data=8'h00;
+                    endcase
                     @(negedge sys_clk);
                     a_valid=0;
                 end
@@ -149,7 +155,7 @@ module compound_link_probe;
             $finish_and_return(2);
         if(!(next_open<new_open && new_open<stopped && stopped<replay_at) || !monitor_done || out_data!==8'h91)
             $finish_and_return(3);
-        $display("compound old_open=%0d first_sop=%0d close=%0d third_open=%0d replay_eop=%0d held=%0d transferred_while_held=%0d/%0d",
+        $display("compound old_open=%0d first_sop=%0d close=%0d third_open=%0d replay_eop=%0d held=%0d transferred_while_held=%0d/%0d reused_id=ffff old_epoch=07 new_epoch=08",
                  old_open,old_sop,old_close,new_open,replay_at,held,a_new_strobes,b_new_strobes);
         $finish;
     end
