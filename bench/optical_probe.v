@@ -12,6 +12,9 @@ module optical_probe;
     reg old_complete = 0;
     reg report_open = 0;
     reg report_close = 0;
+    reg old_replay_valid = 0;
+    reg old_ack_seen = 0;
+    integer replay_after_close = 0;
     reg [7:0] wire0 = 0;
     reg [7:0] wire1 = 0;
     reg [11:0] nonce = 12'h472;
@@ -73,7 +76,7 @@ module optical_probe;
             end
             begin
                 for (b=0;b<444;b=b+1) begin
-                    repeat (3) @(negedge lane_clk);
+                    repeat (5) @(negedge lane_clk);
                     wire1=frame1[b];
                     lane1_sop=b%111==0;
                     if (mode==3 && b==110) begin
@@ -95,13 +98,23 @@ module optical_probe;
         join
         repeat (8) @(negedge sys_clk);
         report_close=1;
+        if (mode==3) begin
+            @(negedge sys_clk);
+            report_close=0;
+            old_replay_valid=1;
+            if (nonce!=12'h472 || observed_end!=0 || old_epoch==new_epoch) $finish_and_return(8);
+            repeat (3) @(negedge sys_clk);
+            old_ack_seen=0;
+            old_replay_valid=0;
+            replay_after_close=1;
+        end
         if (digest0 !== digest1 || sent0 != 444) $finish_and_return(2);
         if (mode==1 && delta!=0) $finish_and_return(3);
         if (mode!=1 && delta==0) $finish_and_return(4);
         if (mode==3 && (sent1!=443 || observed_end!=0)) $finish_and_return(5);
         if (mode!=3 && (sent1!=444 || observed_end!=1)) $finish_and_return(6);
-        $display("case=%0d a=%0d b=%0d digest=%08x differing_bytes=%0d final_old_octet=%0d close_tick=%0d",
-                 mode,sent0,sent1,digest0,delta,observed_end,board_tick);
+        $display("case=%0d a=%0d b=%0d digest=%08x differing_bytes=%0d final_old_octet=%0d clock_tick=%0d replay_old_nonce=%0d",
+                 mode,sent0,sent1,digest0,delta,observed_end,board_tick,replay_after_close);
         $finish;
     end
     initial begin
